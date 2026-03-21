@@ -7,6 +7,37 @@ exports.sendRequest = async (req, res) => {
     const sender = req.user.id;
     const receiver = req.params.userId;
 
+    // Check if user is trying to send request to themselves
+    if (sender === receiver) {
+      return res.status(400).json({ message: "You cannot send a connection request to yourself" });
+    }
+
+    // Check if a request already exists between these users
+    const existingRequest = await Connection.findOne({
+      $or: [
+        { sender, receiver },
+        { sender: receiver, receiver: sender }
+      ],
+      status: "pending"
+    });
+
+    if (existingRequest) {
+      return res.status(400).json({ message: "A connection request already exists between you and this user" });
+    }
+
+    // Check if they are already connected
+    const existingConnection = await Connection.findOne({
+      $or: [
+        { sender, receiver },
+        { sender: receiver, receiver: sender }
+      ],
+      status: "accepted"
+    });
+
+    if (existingConnection) {
+      return res.status(400).json({ message: "You are already connected to this user" });
+    }
+
     const request = new Connection({
       sender,
       receiver

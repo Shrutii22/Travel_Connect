@@ -4,17 +4,18 @@ const Hotel = require("../models/Hotel");
 exports.createBooking = async (req, res) => {
   try {
 
-    const { hotelId, checkIn, checkOut } = req.body;
+    const { hotelId, hotel, checkIn, checkOut } = req.body;
+    const resolvedHotelId = hotelId || hotel;
 
-    const hotel = await Hotel.findById(hotelId);
+    const foundHotel = await Hotel.findById(resolvedHotelId);
 
-    if (!hotel) {
+    if (!foundHotel) {
       return res.status(404).json({ message: "Hotel not found" });
     }
 
     // Check if hotel already booked for these dates
     const existingBooking = await Booking.findOne({
-      hotel: hotelId,
+      hotel: resolvedHotelId,
       $or: [
         {
           checkIn: { $lt: checkOut },
@@ -32,11 +33,11 @@ exports.createBooking = async (req, res) => {
     const days =
       (new Date(checkOut) - new Date(checkIn)) / (1000 * 60 * 60 * 24);
 
-    const totalPrice = days * hotel.pricePerNight;
+    const totalPrice = days * foundHotel.pricePerNight;
 
     const booking = await Booking.create({
       user: req.user.id,
-      hotel: hotelId,
+      hotel: resolvedHotelId,
       checkIn,
       checkOut,
       totalPrice
@@ -52,7 +53,22 @@ exports.getMyBookings = async (req, res) => {
   try {
 
     const bookings = await Booking.find({ user: req.user.id })
-      .populate("hotel");
+      .populate({
+        path: "hotel",
+        populate: {
+          path: "place",
+          select: "name country"
+        }
+      });
+
+    // Update status for past bookings
+    const currentDate = new Date();
+    for (const booking of bookings) {
+      if (booking.checkOut < currentDate && booking.status !== "completed") {
+        booking.status = "completed";
+        await booking.save();
+      }
+    }
 
     res.json(bookings);
 
